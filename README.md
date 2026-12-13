@@ -12,13 +12,24 @@ Prebuilt images are on the [Releases](../../releases) page.
 - Decryption of `/data` (FBE v2 + metadata encryption): stock ROM and LineageOS,
   with or without a PIN or pattern.
 - MTP, ADB, sideload, fastbootd, USB OTG (FAT32; exFAT and NTFS via FUSE).
-- Backup and restore; boot, dtbo, vbmeta, persist and EFS are available as image partitions.
+- Boot, DTBO and VBMeta use image backups. Persist uses a file backup.
+  This source tree adds EFS as a local backup-only group (modemst1, modemst2, fsg, fsc).
+  The 20261031 image does not offer that group. Keep these files private and tied to the original phone.
 - Correct battery level, screen off on timeout.
 - Format Data keeps the logical partitions mapped, so ROM, GApps and Magisk zips
   can be installed right after it.
-- GMS fix for MindTheGapps 17: the stock kernel has no EROFS, so on
-  Reboot → System TWRP moves Play services from their APEX to `/product/priv-app`.
-  It runs only when needed; create `/sdcard/TWRP/.no_gmsfix` to disable it.
+- **MindTheGapps 17.** Reboot → System leaves Play services alone. For the
+  20261129 ROM or another Android kernel without EROFS, install the ROM and
+  MindTheGapps, then open **Advanced → GApps compatibility fix** and swipe
+  before booting Android. This extracts Play services from the supported
+  prodvic APEX on the booted slot. Reboot recovery first if you changed slots.
+  Unmount Product in Mount if necessary. The fix requires an unlocked phone
+  and enough free space to verify the APK and both XML files before removing
+  the APEX. Stop on errors and check the recovery log.
+  Skip this step on v7 and other builds with working native GMS APEX.
+  Working installations with extracted Play services need no changes.
+  Do not reinstall GApps after a normal update. The October TWRP still
+  converts APEX on Reboot → System. Use adb reboot there for native GMS.
 
 ## Notes
 
@@ -29,6 +40,7 @@ Prebuilt images are on the [Releases](../../releases) page.
   uses the stock values in its boot image header.
 - **A/B.** The phone has separate `recovery_a` / `recovery_b` partitions.
   Flash TWRP to the recovery partition of the active slot.
+  After changing slots, reboot into recovery and verify the booted slot before installing ZIPs.
 - The bootloader must be unlocked. One-button tool: [balmunlock](https://github.com/glebn2/balmunlock).
 
 ## Install
@@ -89,13 +101,25 @@ TWRP 3.7.1 (twrp-12.1) для BALMUDA Phone, Qualcomm SM7250 (`lito`).
 - Расшифровка `/data` (FBE v2 + шифрование метаданных): стоковая прошивка и LineageOS,
   с PIN-кодом или графическим ключом и без них.
 - MTP, ADB, sideload, fastbootd, USB OTG (FAT32; exFAT и NTFS через FUSE).
-- Резервное копирование и восстановление; boot, dtbo, vbmeta, persist и EFS доступны как разделы-образы.
+- Boot, DTBO и VBMeta сохраняются образами, Persist — файлами.
+  В исходниках добавлена локальная резервная копия EFS (modemst1, modemst2, fsg, fsc) без восстановления.
+  В образе 20261031 эта группа недоступна. Храните копию отдельно для каждого телефона и не публикуйте её.
 - Правильный уровень заряда, экран гаснет по таймауту.
 - Format Data сохраняет логические разделы подключёнными, поэтому zip прошивки, GApps и Magisk
   можно ставить сразу после него.
-- GMS fix для MindTheGapps 17: в штатном ядре нет EROFS, поэтому при
-  Reboot → System TWRP переносит Play services из их APEX в `/product/priv-app`.
-  Срабатывает только когда нужно; чтобы отключить, создайте `/sdcard/TWRP/.no_gmsfix`.
+- **MindTheGapps 17.** При выходе в систему эта сборка TWRP оставляет GApps
+  как есть. Для прошивки от 29 ноября 2026 года и других ядер без EROFS
+  установите прошивку и MindTheGapps. До загрузки Android откройте
+  **Дополнительно → Совместимость GApps** (Advanced → GApps compatibility fix)
+  и подтвердите действие свайпом. Сервисы Google будут извлечены из APEX
+  prodvic на слоте, с которого запущено recovery. После смены слота сначала
+  перезапустите recovery. Если Product подключён, отключите его в Mount.
+  Нужны разблокированный загрузчик и свободное место для проверки APK и двух
+  XML до удаления APEX. При ошибке проверьте журнал recovery.
+  На v7 и других сборках с работающим нативным GMS APEX пропустите этот шаг.
+  Уже распакованные GApps продолжат работать. После обычного обновления
+  переустанавливать их не нужно. Октябрьский TWRP по-прежнему конвертирует
+  APEX при выходе в систему. С нативным GMS в нём используйте adb reboot.
 
 ### Примечания
 
@@ -104,6 +128,7 @@ TWRP 3.7.1 (twrp-12.1) для BALMUDA Phone, Qualcomm SM7250 (`lito`).
   Прошивку, у которой в boot-образе другие значения, расшифровать нельзя; TWRP об этом сообщает,
   выход — Wipe → Format Data. LineageOS для BALMUDA Phone использует стоковые значения.
 - **A/B.** В телефоне отдельные разделы `recovery_a` / `recovery_b`.
+  После смены слота перезагрузитесь в recovery и проверьте слот перед установкой ZIP.
   Прошивайте TWRP в recovery активного слота.
 - Загрузчик должен быть разблокирован. Утилита разблокировки в одну кнопку:
   [balmunlock](https://github.com/glebn2/balmunlock).

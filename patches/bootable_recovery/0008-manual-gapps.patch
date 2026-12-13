@@ -1,0 +1,120 @@
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -225,6 +225,7 @@
+ 		ADD_ACTION(dd);
+ 		ADD_ACTION(partitionsd);
+ 		ADD_ACTION(cmd);
++		ADD_ACTION(gmsfix);
+ 		ADD_ACTION(terminalcommand);
+ 		ADD_ACTION(reinjecttwrp);
+ 		ADD_ACTION(decrypt);
+@@ -1378,6 +1379,23 @@
+ 	operation_end(ret_val);
+ 	return 0;
+ 
++}
++
++int GUIAction::gmsfix(std::string arg __unused)
++{
++	operation_start("GApps compatibility fix");
++	int status = 1;
++	if (simulate) {
++		simulate_progress_bar();
++		status = 0;
++	} else {
++		std::string output;
++		const std::string slot = PartitionManager.Get_Active_Slot_Suffix();
++		status = TWFunc::Exec_Cmd("/system/bin/sh /system/bin/gmsfix.sh " + slot, output, true);
++		gui_print("%s", output.c_str());
++	}
++	operation_end(status != 0);
++	return 0;
+ }
+ 
+ int GUIAction::cmd(std::string arg)
+--- a/gui/objects.hpp
++++ b/gui/objects.hpp
+@@ -346,6 +346,7 @@
+ 	int fixpermissions(std::string arg);
+ 	int dd(std::string arg);
+ 	int partitionsd(std::string arg);
++	int gmsfix(std::string arg);
+ 	int cmd(std::string arg);
+ 	int terminalcommand(std::string arg);
+ 	int killterminal(std::string arg);
+--- a/gui/theme/common/portrait.xml
++++ b/gui/theme/common/portrait.xml
+@@ -3862,8 +3862,26 @@
+ 				<action function="page">filemanagerlist</action>
+ 			</button>
+ 
++			<button style="main_button_half_height_full_width">
++				<placement x="%indent%" y="%row13_y%"/>
++				<text>{@balmuda_gms=GApps compatibility fix}</text>
++				<actions>
++					<action function="set">tw_back=advanced</action>
++					<action function="set">tw_action=gmsfix</action>
++					<action function="set">tw_has_action2=0</action>
++					<action function="set">tw_text1={@balmuda_gms_title=Extract Play services from APEX?}</action>
++					<action function="set">tw_text2={@balmuda_gms_old=Only for kernels without EROFS.}</action>
++					<action function="set">tw_text3={@balmuda_gms_skip=Skip if Google Play already works.}</action>
++					<action function="set">tw_text4={@current_boot_slot=Current Slot: %tw_active_slot%}</action>
++					<action function="set">tw_action_text1={@balmuda_gms=GApps compatibility fix}</action>
++					<action function="set">tw_complete_text1={@balmuda_gms=GApps compatibility fix}</action>
++					<action function="set">tw_slider_text={@swipe_to_confirm=Swipe to Confirm}</action>
++					<action function="page">confirm_action</action>
++				</actions>
++			</button>
++
+ 			<listbox style="advanced_listbox">
+-				<placement x="%indent%" y="%row13a_y%" w="%content_width%" h="%listbox_advanced_height%"/>
++				<placement x="%indent%" y="%row16a_y%" w="%content_width%" h="%balmuda_advanced_height%"/>
+ 				<listitem name="{@change_twrp_folder_btn=Change TWRP folder}">
+ 					<condition var1="tw_is_decrypted" var2="1"/>
+ 					<action function="page">changeTwrpFolder</action>
+--- a/gui/theme/common/languages/ru.xml
++++ b/gui/theme/common/languages/ru.xml
+@@ -60,6 +60,10 @@
+ 		<string name="advanced_btn">Дополнительно</string>
+ 		<string name="reboot_btn">Перезагрузка</string>
+ 		<string name="files_btn">Файлы</string>
++		<string name="balmuda_gms">Совместимость GApps</string>
++		<string name="balmuda_gms_title">Извлечь сервисы Google из APEX?</string>
++		<string name="balmuda_gms_old">Только для ядер без EROFS.</string>
++		<string name="balmuda_gms_skip">Google Play работает? Пропустите.</string>
+ 		<string name="copy_log_btn">Копировать лог</string>
+ 		<string name="select_type_hdr">Выбор типа</string>
+ 		<string name="install_zip_hdr">Установка ZIP</string>
+--- a/gui/theme/common/languages/en.xml
++++ b/gui/theme/common/languages/en.xml
+@@ -60,6 +60,10 @@
+ 		<string name="advanced_btn">Advanced</string>
+ 		<string name="reboot_btn">Reboot</string>
+ 		<string name="files_btn">Files</string>
++		<string name="balmuda_gms">GApps compatibility fix</string>
++		<string name="balmuda_gms_title">Extract Play services from APEX?</string>
++		<string name="balmuda_gms_old">Only for kernels without EROFS.</string>
++		<string name="balmuda_gms_skip">Skip if Google Play already works.</string>
+ 		<string name="copy_log_btn">Copy Log</string>
+ 		<string name="select_type_hdr">Select Type</string>
+ 		<string name="install_zip_hdr">Install Zip</string>
+--- a/gui/theme/portrait_hdpi/ui.xml
++++ b/gui/theme/portrait_hdpi/ui.xml
+@@ -205,6 +205,7 @@
+ 		<variable name="partitionlist_backup_height" value="768"/>
+ 		<variable name="listbox_timezone_height" value="756"/>
+ 		<variable name="listbox_settings_height" value="960"/>
++		<variable name="balmuda_advanced_height" value="508"/>
+ 		<variable name="listbox_advanced_height" value="700"/>
+ 		<variable name="listbox_options_height" value="384"/>
+ 		<variable name="fastscroll_w" value="24"/>
+--- a/gui/theme/portrait_mdpi/ui.xml
++++ b/gui/theme/portrait_mdpi/ui.xml
+@@ -205,6 +205,7 @@
+ 		<variable name="partitionlist_backup_height" value="312"/>
+ 		<variable name="listbox_timezone_height" value="306"/>
+ 		<variable name="listbox_settings_height" value="400"/>
++		<variable name="balmuda_advanced_height" value="210"/>
+ 		<variable name="listbox_advanced_height" value="290"/>
+ 		<variable name="listbox_options_height" value="160"/>
+ 		<variable name="fastscroll_w" value="10"/>

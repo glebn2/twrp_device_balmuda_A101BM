@@ -1,0 +1,94 @@
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -941,6 +941,11 @@
+ 	return 0;
+ }
+ 
++// BALMUDA Phone EFS contains per-handset radio state. Export only.
++static bool BalmudaEfs(const string& path) {
++	return path == "/efs1" || path == "/efs2" || path == "/efsg" || path == "/efsc";
++}
++
+ bool TWPartitionManager::Backup_Partition(PartitionSettings *part_settings) {
+ 	time_t start, stop;
+ 	int use_compression;
+@@ -958,7 +963,7 @@
+ 		sync();
+ 		sync();
+ 		string Full_Filename = part_settings->Backup_Folder + "/" + part_settings->Part->Backup_FileName;
+-		if (!part_settings->adbbackup && part_settings->generate_digest) {
++		if (!part_settings->adbbackup && (part_settings->generate_digest || BalmudaEfs(part_settings->Part->Mount_Point))) {
+ 			if (!twrpDigestDriver::Make_Digest(Full_Filename))
+ 				goto backup_error;
+ 		}
+@@ -976,7 +981,7 @@
+ 					sync();
+ 					sync();
+ 					string Full_Filename = part_settings->Backup_Folder + "/" + part_settings->Part->Backup_FileName;
+-					if (!part_settings->adbbackup && part_settings->generate_digest) {
++					if (!part_settings->adbbackup && (part_settings->generate_digest || BalmudaEfs(part_settings->Part->Mount_Point))) {
+ 						if (!twrpDigestDriver::Make_Digest(Full_Filename)) {
+ 							goto backup_error;
+ 						}
+@@ -1130,6 +1135,22 @@
+ 			LOGINFO("backup_path: %s\n", backup_path.c_str());
+ 			part_settings.Part = Find_Partition_By_Path(backup_path);
+ 			if (part_settings.Part != NULL) {
++				if (BalmudaEfs(part_settings.Part->Mount_Point)) {
++					if (part_settings.Part->Mount_Point != "/efs1" || adbbackup) {
++						gui_print_color("error", "Select EFS as one group in a local backup.\n");
++						return false;
++					}
++					for (const char* path : {"/efs1", "/efs2", "/efsg", "/efsc"}) {
++						auto* part = Find_Partition_By_Path(path);
++						if (!part || !part->Is_Present || !part->Can_Be_Backed_Up ||
++						    part->Backup_Method != BM_DD || !part->Backup_Size ||
++						    (part == part_settings.Part ? (part->Is_SubPartition || !part->Has_SubPartition) :
++						        (!part->Is_SubPartition || part->SubPartition_Of != "/efs1"))) {
++							gui_print_color("error", "Incomplete EFS group at %s. Backup cancelled.\n", path);
++							return false;
++						}
++					}
++				}
+ 				partition_count++;
+ 				if (part_settings.Part->Backup_Method == BM_FILES)
+ 					part_settings.file_bytes += part_settings.Part->Backup_Size;
+@@ -1293,6 +1314,10 @@
+ }
+ 
+ bool TWPartitionManager::Restore_Partition(PartitionSettings *part_settings) {
++	if (BalmudaEfs(part_settings->Part->Mount_Point)) {
++		gui_print_color("error", "EFS is backup only on BALMUDA Phone.\n");
++		return false;
++	}
+ 	time_t Start, Stop;
+ 
+ 	if (part_settings->adbbackup) {
+@@ -1371,7 +1396,7 @@
+ 			restore_path = Restore_List.substr(start_pos, end_pos - start_pos);
+ 			part_settings.Part = Find_Partition_By_Path(restore_path);
+ 			if (part_settings.Part != NULL) {
+-				if (part_settings.Part->Mount_Read_Only) {
++				if (BalmudaEfs(part_settings.Part->Mount_Point) || part_settings.Part->Mount_Read_Only) {
+ 					gui_msg(Msg(msg::kError, "restore_read_only=Cannot restore {1} -- mounted read only.")(part_settings.Part->Backup_Display_Name));
+ 					return false;
+ 				}
+@@ -1553,7 +1578,7 @@
+ 				Part->Backup_FileName.resize(Part->Backup_FileName.size() - strlen(extn) + 3);
+ 			}
+ 
+-			if (!Part->Is_SubPartition) {
++			if (!Part->Is_SubPartition && !BalmudaEfs(Part->Mount_Point)) {
+ 				if (Part->Backup_Path == Get_Android_Root_Path())
+ 					Restore_List += "/system;";
+ 				else
+@@ -2642,7 +2667,7 @@
+ 					break;
+ 				}
+ 				if ((restore_part = Find_Partition_By_Path(restore_path)) != NULL) {
+-					if ((restore_part->Backup_Name == "recovery" && !restore_part->Can_Be_Backed_Up) || restore_part->Is_SubPartition) {
++					if ((restore_part->Backup_Name == "recovery" && !restore_part->Can_Be_Backed_Up) || restore_part->Is_SubPartition || BalmudaEfs(restore_part->Mount_Point)) {
+ 						// Don't allow restore of recovery (causes problems on some devices)
+ 						// Don't add subpartitions to the list of items
+ 					} else {

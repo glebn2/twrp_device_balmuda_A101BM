@@ -1,0 +1,91 @@
+diff --git a/gui/action.cpp b/gui/action.cpp
+--- a/gui/action.cpp
++++ b/gui/action.cpp
+@@ -1959,7 +1959,11 @@
+ 				PartitionManager.UnMount_By_Path("/vendor", false, MNT_DETACH);
+ 			}
+ 		}
+-		PartitionManager.Set_Active_Slot(arg);
++		if (!PartitionManager.Set_Active_Slot(arg)) {
++			operation_end(1);
++			return 1;
++		}
++		gui_print("Reboot recovery before installing ZIPs to the selected slot.\n");
+ 	} else {
+ 		simulate_progress_bar();
+ 	}
+diff --git a/partitionmanager.cpp b/partitionmanager.cpp
+--- a/partitionmanager.cpp
++++ b/partitionmanager.cpp
+@@ -3297,37 +3297,40 @@
+ 	PartitionManager.Update_System_Details();
+ }
+ 
+-void TWPartitionManager::Set_Active_Slot(const string& Slot) {
++bool TWPartitionManager::Set_Active_Slot(const string& Slot) {
+ 	if (Slot != "A" && Slot != "B") {
+ 		LOGERR("Set_Active_Slot invalid slot '%s'\n", Slot.c_str());
+-		return;
++		return false;
+ 	}
+ 	if (Active_Slot_Display == Slot)
+-		return;
+-	LOGINFO("Setting active slot %s\n", Slot.c_str());
++		return true;
++
++	// An empty value means we are reading the booted slot during initialization.
++	if (!Active_Slot_Display.empty()) {
+ #ifdef AB_OTA_UPDATER
+-	if (!Active_Slot_Display.empty()) {
+ 		android::sp<IBootControl> module = IBootControl::getService();
+ 		if (module == nullptr) {
+-			LOGERR("Error getting bootctrl module.\n");
+-		} else {
+-			uint32_t slot_number = 0;
+-			if (Slot == "B")
+-				slot_number = 1;
+-			CommandResult result;
+-			auto ret = module->setActiveBootSlot(slot_number, [&result]
+-					(const CommandResult &cb_result) { result = cb_result; });
+-			if (!ret.isOk() || !result.success)
+-				gui_msg(Msg(msg::kError, "unable_set_boot_slot=Error changing bootloader boot slot to {1}")(Slot));
+-		}
+-		DataManager::SetValue("tw_active_slot", Slot); // Doing this outside of this if block may result in a seg fault because the DataManager may not be ready yet
+-	}
++			gui_print_color("error", "Boot Control unavailable. Slot not changed.\n");
++			return false;
++		}
++		CommandResult result{};
++		auto ret = module->setActiveBootSlot(Slot == "B" ? 1 : 0, [&result]
++				(const CommandResult &cb_result) { result = cb_result; });
++		if (!ret.isOk() || !result.success) {
++			gui_msg(Msg(msg::kError, "unable_set_boot_slot=Error changing bootloader boot slot to {1}")(Slot));
++			gui_print_color("error", "Slot not confirmed. Reboot recovery before writing images.\n");
++			return false;
++		}
++		DataManager::SetValue("tw_active_slot", Slot);
+ #else
+-	LOGERR("Boot slot feature not present\n");
++		LOGERR("Boot slot feature not present\n");
++		return false;
+ #endif
++	}
+ 	Active_Slot_Display = Slot;
+ 	if (Fstab_Processed())
+ 		Update_System_Details();
++	return true;
+ }
+ string TWPartitionManager::Get_Active_Slot_Suffix() {
+ 	if (Active_Slot_Display == "A")
+diff --git a/partitions.hpp b/partitions.hpp
+--- a/partitions.hpp
++++ b/partitions.hpp
+@@ -385,7 +385,7 @@
+ 	bool Restore_Partition(struct PartitionSettings *part_settings);          // Restore the partitions based on type
+ 	TWAtomicInt stop_backup;
+ 	void Override_Active_Slot(const string& Slot);                            // Override the active slot for repacking
+-	void Set_Active_Slot(const string& Slot);                                 // Sets the active slot to A or B
++	bool Set_Active_Slot(const string& Slot);                                 // Sets the active slot to A or B
+ 	string Get_Active_Slot_Suffix();                                          // Returns active slot _a or _b
+ 	string Get_Active_Slot_Display();                                         // Returns active slot A or B for display purposes
+ 	string Get_Android_Root_Path();                                           // Returns path of ANDROID_ROOT environment variable
