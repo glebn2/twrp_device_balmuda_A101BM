@@ -1,18 +1,26 @@
-From 07b8ce86426f4d66996ab0b9c33be179c0871c95 Mon Sep 17 00:00:00 2001
-From: glebn2 <40612835+glebn2@users.noreply.github.com>
-Date: Mon, 26 Oct 2026 22:13:13 +0300
-Subject: [PATCH 4/5] partitionmanager: remap super partitions after merge
- check; explain metadata decrypt failure
+Subject: [PATCH] Keep logical volumes available across Format Data on A/B
 
-Check_Pending_Merges() (Format Data on Virtual A/B) unmapped the logical partitions and dropped them from the list, so zips installed afterwards could not mount system until recovery was restarted. Keep the partitions and map them again.
-When metadata decryption fails, print a hint instead of only a log line.
----
- partitionmanager.cpp | 32 +++++++++++++++++++++++---------
- partitions.hpp       |  2 +-
- 2 files changed, 24 insertions(+), 10 deletions(-)
+Keep snapshot handling enabled. libsnapshot maps both slots when ota/state
+exists, even for a zero-byte state. Otherwise release only the current
+slot. Stop before mkfs on failure and keep the partition list intact.
+Abort the remaining OpenRecoveryScript commands on a failed format.
 
+diff --git a/openrecoveryscript.cpp b/openrecoveryscript.cpp
+index c2ff0fe..ac3532b 100755
+--- a/openrecoveryscript.cpp
++++ b/openrecoveryscript.cpp
+@@ -168,7 +168,8 @@ int OpenRecoveryScript::run_script_file(void) {
+ 			} else if (strcmp(command, "format") == 0) {
+ 				// Format
+ 				if (strcmp(value, "data") == 0 || strcmp(value, "/data") == 0 || strcmp(value, "factory") == 0 || strcmp(value, "factoryreset") == 0) {
+-					PartitionManager.Format_Data();
++					if (!PartitionManager.Format_Data())
++						ret_val = 1;
+ 				} else {
+ 					LOGERR("Error with format command value: '%s'\n", value);
+ 					ret_val = 1;
 diff --git a/partitionmanager.cpp b/partitionmanager.cpp
-index 2766b4c..081a4cf 100755
+index 2766b4c..626e393 100755
 --- a/partitionmanager.cpp
 +++ b/partitionmanager.cpp
 @@ -615,6 +615,11 @@ void TWPartitionManager::Decrypt_Data() {
@@ -27,7 +35,20 @@ index 2766b4c..081a4cf 100755
  			}
  #else
  			LOGERR("Metadata FBE decrypt support not present in this TWRP\n");
-@@ -3555,7 +3560,9 @@ bool TWPartitionManager::Prepare_Super_Volume(TWPartition* twrpPart) {
+@@ -1772,8 +1777,10 @@ int TWPartitionManager::Format_Data(void) {
+ 			twrpApex apex;
+ 			apex.Unmount();
+ #endif
+-			if (metadata != NULL)
+-				metadata->Mount(true);
++			if (metadata == NULL || !metadata->Mount(true)) {
++				LOGERR("Cannot check snapshots without metadata. Format cancelled.\n");
++				return false;
++			}
+ 			if (!Check_Pending_Merges())
+ 				return false;
+ 		}
+@@ -3555,7 +3562,9 @@ bool TWPartitionManager::Prepare_Super_Volume(TWPartition* twrpPart) {
      Fstab fstab;
  	std::string bare_partition_name = Get_Bare_Partition_Name(twrpPart->Get_Mount_Point());
  
@@ -38,7 +59,60 @@ index 2766b4c..081a4cf 100755
  	LOGINFO("Trying to prepare %s from super partition\n", bare_partition_name.c_str());
  
  	std::string blk_device_partition;
-@@ -3727,7 +3734,7 @@ void TWPartitionManager::Unlock_Block_Partitions() {
+@@ -3578,19 +3587,35 @@ bool TWPartitionManager::Prepare_Super_Volume(TWPartition* twrpPart) {
+         return false;
+     }
+ 
+-	while (access(fstabEntry.blk_device.c_str(), F_OK) != 0) {
+-		usleep(100);
++	const std::string mapper = "/dev/block/mapper/" + blk_device_partition;
++	for (int retry = 0; access(fstabEntry.blk_device.c_str(), F_OK) != 0 ||
++	                    access(mapper.c_str(), F_OK) != 0; ++retry) {
++		if (retry >= 500) {
++			LOGERR("Timeout waiting for %s.\n", fstabEntry.blk_device.c_str());
++			return false;
++		}
++		usleep(10000);
+ 	}
+ 
+-	twrpPart->Set_Block_Device(fstabEntry.blk_device);
++	// dm minors can be reassigned to the other slot. Keep both TWRP
++	// and legacy ZIP aliases tied to the partition name across remaps.
++	const std::string alias = "/dev/block/bootdevice/by-name/" + bare_partition_name;
++	struct stat target, named, link;
++	if (stat(fstabEntry.blk_device.c_str(), &target) != 0 || !S_ISBLK(target.st_mode) ||
++	    stat(mapper.c_str(), &named) != 0 || named.st_rdev != target.st_rdev) {
++		LOGERR("Cannot verify %s.\n", mapper.c_str());
++		return false;
++	}
++	if (symlink(mapper.c_str(), alias.c_str()) == 0)
++		property_set("twrp.super.symlinks_created", "true");
++	if (stat(alias.c_str(), &link) != 0 || link.st_rdev != target.st_rdev) {
++		LOGERR("Wrong or missing logical partition alias %s.\n", alias.c_str());
++		return false;
++	}
++	twrpPart->Set_Block_Device(mapper);
+ 	twrpPart->Update_Size(true);
+ 	twrpPart->Set_Can_Be_Backed_Up(false);
+ 	twrpPart->Set_Can_Be_Wiped(false);
+-	if (access(("/dev/block/bootdevice/by-name/" + bare_partition_name).c_str(), F_OK) == -1) {
+-		LOGINFO("Symlinking %s => /dev/block/bootdevice/by-name/%s \n", fstabEntry.blk_device.c_str(), bare_partition_name.c_str());
+-		symlink(fstabEntry.blk_device.c_str(), ("/dev/block/bootdevice/by-name/" + bare_partition_name).c_str());
+-		property_set("twrp.super.symlinks_created", "true");
+-	}
+ 
+     return true;
+ }
+@@ -3603,7 +3628,7 @@ bool TWPartitionManager::Prepare_All_Super_Volumes() {
+ 		if ((*iter)->Is_Super) {
+ 			if (!Prepare_Super_Volume(*iter)) {
+ 				status = false;
+-				Partitions.erase(iter--);
++				continue;
+ 			}
+ 			PartitionManager.Output_Partition(*iter);
+ 		}
+@@ -3727,7 +3752,7 @@ void TWPartitionManager::Unlock_Block_Partitions() {
  	}
  }
  
@@ -47,7 +121,16 @@ index 2766b4c..081a4cf 100755
  	bool destroyed = false;
  #ifndef TW_EXCLUDE_APEX
  	twrpApex apex;
-@@ -3751,8 +3758,12 @@ bool TWPartitionManager::Unmap_Super_Devices() {
+@@ -3744,6 +3769,8 @@ bool TWPartitionManager::Unmap_Super_Devices() {
+ 			(*iter)->UnMount(false);
+ 			LOGINFO("removing dynamic partition: %s\n", blk_device_partition.c_str());
+ 			destroyed = DestroyLogicalPartition(blk_device_partition);
++			if (!destroyed && keep_partitions)
++				return false;
+ 			std::string cow_partition = blk_device_partition + "-cow";
+ 			std::string cow_partition_path = "/dev/block/mapper/" + cow_partition;
+ 			struct stat st;
+@@ -3751,8 +3778,12 @@ bool TWPartitionManager::Unmap_Super_Devices() {
  				LOGINFO("removing cow partition: %s\n", cow_partition.c_str());
  				destroyed = DestroyLogicalPartition(cow_partition);
  			}
@@ -62,32 +145,96 @@ index 2766b4c..081a4cf 100755
  			if (!destroyed) {
  				return false;
  			}
-@@ -3771,7 +3782,7 @@ bool TWPartitionManager::Check_Pending_Merges() {
+@@ -3771,7 +3802,48 @@ bool TWPartitionManager::Check_Pending_Merges() {
  		return false;
  	}
  
 -	if (!Unmap_Super_Devices()) {
++	// Process_Fstab drops entries that could not be prepared at startup.
++	const auto count = std::count_if(Partitions.begin(), Partitions.end(),
++	                                [](TWPartition* p) { return p->Is_Super; });
++	if (!count || static_cast<size_t>(count) != Super_Partition_List.size()) {
++		LOGERR("Incomplete logical partition list. Format cancelled.\n");
++		return false;
++	}
++	const auto super = Get_Super_Partition();
++	const auto suffix = Get_Active_Slot_Suffix();
++	if ((suffix != "_a" && suffix != "_b") || suffix != fs_mgr_get_slot_suffix()) {
++		LOGERR("Reboot recovery into the selected slot before formatting.\n");
++		return false;
++	}
++
++	// libsnapshot maps the entire LP table if ota/state exists, even
++	// when it is zero bytes after a completed OTA. Release peer mappings
++	// in that case only. Never remove a partition outside this LP table.
++	const bool all_slots = access("/metadata/ota/state", F_OK) == 0;
++	if (!all_slots && errno != ENOENT) {
++		LOGERR("Cannot read snapshot state. Format cancelled.\n");
++		return false;
++	}
++	if (all_slots) {
++		auto before = android::fs_mgr::ReadCurrentMetadata(super);
++		if (!before) {
++			LOGERR("Cannot read super metadata. Format cancelled.\n");
++			return false;
++		}
++		const std::string peer = suffix == "_a" ? "_b" : "_a";
++		for (const auto& entry : before->partitions) {
++			const auto name = android::fs_mgr::GetPartitionName(entry);
++			if (!entry.num_extents || (entry.attributes & LP_PARTITION_ATTR_DISABLED) ||
++			    name.size() <= 2 || name.substr(name.size() - 2) != peer)
++				continue;
++			if (!DestroyLogicalPartition(name)) {
++				LOGERR("Cannot release %s. Format cancelled. Reboot recovery.\n", name.c_str());
++				return false;
++			}
++		}
++	}
++
 +	if (!Unmap_Super_Devices(true)) {
  		LOGERR("Unable to unmap dynamic partitions.\n");
  		return false;
  	}
-@@ -3783,9 +3794,12 @@ bool TWPartitionManager::Check_Pending_Merges() {
- 	};
+@@ -3784,7 +3856,38 @@ bool TWPartitionManager::Check_Pending_Merges() {
  
  	LOGINFO("checking for merges\n");
--	if (!sm->HandleImminentDataWipe(callback)) {
-+	bool merged = sm->HandleImminentDataWipe(callback);
-+	if (!merged)
- 		LOGERR("Unable to check merge status\n");
--		return false;
--	}
--	return true;
-+	// BALMUDA: map the logical partitions again, as on TWRP start; otherwise after Format Data
-+	// zip installers cannot find /dev/block/mapper/system_<slot> until recovery is restarted.
-+	Setup_Super_Devices();
-+	Prepare_All_Super_Volumes();
-+	return merged;
- }
+ 	if (!sm->HandleImminentDataWipe(callback)) {
+-		LOGERR("Unable to check merge status\n");
++		LOGERR("Merge check failed. Reboot recovery before retrying.\n");
++		return false;
++	}
++
++	// Re-read metadata after merge. Recreate only the sets we released.
++	auto metadata = android::fs_mgr::ReadCurrentMetadata(super);
++	if (!metadata) {
++		LOGERR("Cannot read super after merge. Format cancelled. Reboot recovery.\n");
++		return false;
++	}
++	bool mapped = true;
++	for (const auto& entry : metadata->partitions) {
++		const auto name = android::fs_mgr::GetPartitionName(entry);
++		if (!entry.num_extents || (entry.attributes & LP_PARTITION_ATTR_DISABLED))
++			continue;
++		if (!all_slots && std::find_if(Partitions.begin(), Partitions.end(), [&](TWPartition* p) {
++			return p->Is_Super && Get_Bare_Partition_Name(p->Get_Mount_Point()) + suffix == name;
++		}) == Partitions.end())
++			continue;
++		android::fs_mgr::CreateLogicalPartitionParams params;
++		params.block_device = super;
++		params.metadata = metadata.get();
++		params.partition = &entry;
++		params.timeout_ms = std::chrono::seconds(5);
++		std::string path;
++		if (!android::fs_mgr::CreateLogicalPartition(params, &path)) {
++			LOGERR("Cannot remap %s.\n", name.c_str());
++			mapped = false;
++		}
++	}
++	if (!Prepare_All_Super_Volumes() || !mapped) {
++		LOGERR("Incomplete logical partitions. Format cancelled. Reboot recovery.\n");
+ 		return false;
+ 	}
+ 	return true;
 diff --git a/partitions.hpp b/partitions.hpp
 index 843dfe5..34042ca 100755
 --- a/partitions.hpp
@@ -101,6 +248,3 @@ index 843dfe5..34042ca 100755
  	bool Check_Pending_Merges();                                              // Check and run pending merges on data for VAB devices
  
  private:
--- 
-2.43.0
-

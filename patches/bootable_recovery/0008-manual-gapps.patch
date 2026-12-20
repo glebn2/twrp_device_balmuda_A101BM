@@ -1,6 +1,8 @@
+diff --git a/gui/action.cpp b/gui/action.cpp
+index 8480922..68c3378 100755
 --- a/gui/action.cpp
 +++ b/gui/action.cpp
-@@ -225,6 +225,7 @@
+@@ -225,6 +225,7 @@ GUIAction::GUIAction(xml_node<>* node)
  		ADD_ACTION(dd);
  		ADD_ACTION(partitionsd);
  		ADD_ACTION(cmd);
@@ -8,12 +10,35 @@
  		ADD_ACTION(terminalcommand);
  		ADD_ACTION(reinjecttwrp);
  		ADD_ACTION(decrypt);
-@@ -1378,6 +1379,23 @@
- 	operation_end(ret_val);
- 	return 0;
+@@ -1138,7 +1139,23 @@ int GUIAction::wipe(std::string arg)
+ 			ret_val = PartitionManager.Wipe_Rotate_Data();
+ 		else if (arg == "dalvik")
+ 			ret_val = PartitionManager.Wipe_Dalvik_Cache();
+-		else if (arg == "DATAMEDIA") {
++		else if (arg == "BALMUDA_CLEAN") {
++			const auto slot = PartitionManager.Get_Active_Slot_Suffix();
++			if (slot == "_a" || slot == "_b") {
++				auto run = [&](const std::string& mode) {
++					std::string output;
++					int rc = TWFunc::Exec_Cmd("/system/bin/sh /system/bin/cleaninstall.sh " + slot + " " + mode, output, true);
++					gui_print("%s", output.c_str());
++					return rc == 0;
++				};
++				if (run("check") && PartitionManager.Format_Data()) {
++					gui_msg("balmuda_full_zip=Install a full ROM before rebooting to System.");
++					ret_val = run("erase");
++				}
++			} else {
++				LOGERR("Invalid boot slot. Clean install cancelled.\n");
++			}
++		} else if (arg == "DATAMEDIA") {
+ 			ret_val = PartitionManager.Format_Data();
+ 		} else if (arg == "INTERNAL") {
+ 			int has_datamedia;
+@@ -1380,6 +1397,23 @@ int GUIAction::partitionsd(std::string arg __unused)
  
-+}
-+
+ }
+ 
 +int GUIAction::gmsfix(std::string arg __unused)
 +{
 +	operation_start("GApps compatibility fix");
@@ -29,12 +54,16 @@
 +	}
 +	operation_end(status != 0);
 +	return 0;
- }
- 
++}
++
  int GUIAction::cmd(std::string arg)
+ {
+ 	int op_status = 0;
+diff --git a/gui/objects.hpp b/gui/objects.hpp
+index 7ca15ed..2727f2c 100755
 --- a/gui/objects.hpp
 +++ b/gui/objects.hpp
-@@ -346,6 +346,7 @@
+@@ -346,6 +346,7 @@ protected:
  	int fixpermissions(std::string arg);
  	int dd(std::string arg);
  	int partitionsd(std::string arg);
@@ -42,15 +71,61 @@
  	int cmd(std::string arg);
  	int terminalcommand(std::string arg);
  	int killterminal(std::string arg);
+diff --git a/gui/theme/common/languages/en.xml b/gui/theme/common/languages/en.xml
+index e284006..8612325 100755
+--- a/gui/theme/common/languages/en.xml
++++ b/gui/theme/common/languages/en.xml
+@@ -60,6 +60,17 @@
+ 		<string name="advanced_btn">Advanced</string>
+ 		<string name="reboot_btn">Reboot</string>
+ 		<string name="files_btn">Files</string>
++		<string name="balmuda_clean">Clean install</string>
++		<string name="balmuda_clean1">Erase all data, photos and ZIPs?</string>
++		<string name="balmuda_clean2">Erase Android on the current slot?</string>
++		<string name="balmuda_clean3">Full ROM required via OTG or sideload.</string>
++		<string name="balmuda_clean4">Slot</string>
++		<string name="balmuda_slide">Swipe to erase data and OS</string>
++		<string name="balmuda_full_zip">Install a full ROM before rebooting to System.</string>
++		<string name="balmuda_gms">GApps fix</string>
++		<string name="balmuda_gms_title">Extract Play services from APEX?</string>
++		<string name="balmuda_gms_old">Only for kernels without EROFS.</string>
++		<string name="balmuda_gms_skip">Skip if Google Play already works.</string>
+ 		<string name="copy_log_btn">Copy Log</string>
+ 		<string name="select_type_hdr">Select Type</string>
+ 		<string name="install_zip_hdr">Install Zip</string>
+diff --git a/gui/theme/common/languages/ru.xml b/gui/theme/common/languages/ru.xml
+index 6c3bebf..12398df 100644
+--- a/gui/theme/common/languages/ru.xml
++++ b/gui/theme/common/languages/ru.xml
+@@ -60,6 +60,17 @@
+ 		<string name="advanced_btn">Дополнительно</string>
+ 		<string name="reboot_btn">Перезагрузка</string>
+ 		<string name="files_btn">Файлы</string>
++		<string name="balmuda_clean">Чистая установка</string>
++		<string name="balmuda_clean1">Удалить данные, фото и ZIP?</string>
++		<string name="balmuda_clean2">Стереть ОС в текущем слоте?</string>
++		<string name="balmuda_clean3">Нужна полная прошивка с OTG или ПК.</string>
++		<string name="balmuda_clean4">Слот</string>
++		<string name="balmuda_slide">Стереть данные и ОС</string>
++		<string name="balmuda_full_zip">Установите полную прошивку до загрузки ОС.</string>
++		<string name="balmuda_gms">Патч GApps</string>
++		<string name="balmuda_gms_title">Извлечь сервисы Google из APEX?</string>
++		<string name="balmuda_gms_old">Только для ядер без EROFS.</string>
++		<string name="balmuda_gms_skip">Google Play работает? Пропустите.</string>
+ 		<string name="copy_log_btn">Копировать лог</string>
+ 		<string name="select_type_hdr">Выбор типа</string>
+ 		<string name="install_zip_hdr">Установка ZIP</string>
+diff --git a/gui/theme/common/portrait.xml b/gui/theme/common/portrait.xml
+index 8b5324b..affe9ee 100755
 --- a/gui/theme/common/portrait.xml
 +++ b/gui/theme/common/portrait.xml
-@@ -3862,8 +3862,26 @@
+@@ -3862,8 +3862,45 @@
  				<action function="page">filemanagerlist</action>
  			</button>
  
-+			<button style="main_button_half_height_full_width">
++			<button style="main_button_half_height">
 +				<placement x="%indent%" y="%row13_y%"/>
-+				<text>{@balmuda_gms=GApps compatibility fix}</text>
++				<text>{@balmuda_gms=GApps fix}</text>
 +				<actions>
 +					<action function="set">tw_back=advanced</action>
 +					<action function="set">tw_action=gmsfix</action>
@@ -59,9 +134,28 @@
 +					<action function="set">tw_text2={@balmuda_gms_old=Only for kernels without EROFS.}</action>
 +					<action function="set">tw_text3={@balmuda_gms_skip=Skip if Google Play already works.}</action>
 +					<action function="set">tw_text4={@current_boot_slot=Current Slot: %tw_active_slot%}</action>
-+					<action function="set">tw_action_text1={@balmuda_gms=GApps compatibility fix}</action>
-+					<action function="set">tw_complete_text1={@balmuda_gms=GApps compatibility fix}</action>
++					<action function="set">tw_action_text1={@balmuda_gms=GApps fix}</action>
++					<action function="set">tw_complete_text1={@balmuda_gms=GApps fix}</action>
 +					<action function="set">tw_slider_text={@swipe_to_confirm=Swipe to Confirm}</action>
++					<action function="page">confirm_action</action>
++				</actions>
++			</button>
++
++			<button style="main_button_half_height">
++				<placement x="%center_x%" y="%row13_y%"/>
++				<text>{@balmuda_clean=Clean install}</text>
++				<actions>
++					<action function="set">tw_back=advanced</action>
++					<action function="set">tw_action=wipe</action>
++					<action function="set">tw_action_param=BALMUDA_CLEAN</action>
++					<action function="set">tw_has_action2=0</action>
++					<action function="set">tw_text1={@balmuda_clean1=Erase all data, photos and ZIPs?}</action>
++					<action function="set">tw_text2={@balmuda_clean2=Erase Android on the current slot?}</action>
++					<action function="set">tw_text3={@balmuda_clean3=Full ROM required via OTG or sideload.}</action>
++					<action function="set">tw_text4={@balmuda_clean4=Slot} %tw_active_slot%</action>
++					<action function="set">tw_action_text1={@balmuda_clean=Clean install}</action>
++					<action function="set">tw_complete_text1={@balmuda_clean=Clean install}</action>
++					<action function="set">tw_slider_text={@balmuda_slide=Swipe to erase data and OS}</action>
 +					<action function="page">confirm_action</action>
 +				</actions>
 +			</button>
@@ -72,32 +166,8 @@
  				<listitem name="{@change_twrp_folder_btn=Change TWRP folder}">
  					<condition var1="tw_is_decrypted" var2="1"/>
  					<action function="page">changeTwrpFolder</action>
---- a/gui/theme/common/languages/ru.xml
-+++ b/gui/theme/common/languages/ru.xml
-@@ -60,6 +60,10 @@
- 		<string name="advanced_btn">Дополнительно</string>
- 		<string name="reboot_btn">Перезагрузка</string>
- 		<string name="files_btn">Файлы</string>
-+		<string name="balmuda_gms">Совместимость GApps</string>
-+		<string name="balmuda_gms_title">Извлечь сервисы Google из APEX?</string>
-+		<string name="balmuda_gms_old">Только для ядер без EROFS.</string>
-+		<string name="balmuda_gms_skip">Google Play работает? Пропустите.</string>
- 		<string name="copy_log_btn">Копировать лог</string>
- 		<string name="select_type_hdr">Выбор типа</string>
- 		<string name="install_zip_hdr">Установка ZIP</string>
---- a/gui/theme/common/languages/en.xml
-+++ b/gui/theme/common/languages/en.xml
-@@ -60,6 +60,10 @@
- 		<string name="advanced_btn">Advanced</string>
- 		<string name="reboot_btn">Reboot</string>
- 		<string name="files_btn">Files</string>
-+		<string name="balmuda_gms">GApps compatibility fix</string>
-+		<string name="balmuda_gms_title">Extract Play services from APEX?</string>
-+		<string name="balmuda_gms_old">Only for kernels without EROFS.</string>
-+		<string name="balmuda_gms_skip">Skip if Google Play already works.</string>
- 		<string name="copy_log_btn">Copy Log</string>
- 		<string name="select_type_hdr">Select Type</string>
- 		<string name="install_zip_hdr">Install Zip</string>
+diff --git a/gui/theme/portrait_hdpi/ui.xml b/gui/theme/portrait_hdpi/ui.xml
+index 104c3f6..7e4ddf5 100755
 --- a/gui/theme/portrait_hdpi/ui.xml
 +++ b/gui/theme/portrait_hdpi/ui.xml
 @@ -205,6 +205,7 @@
@@ -108,6 +178,8 @@
  		<variable name="listbox_advanced_height" value="700"/>
  		<variable name="listbox_options_height" value="384"/>
  		<variable name="fastscroll_w" value="24"/>
+diff --git a/gui/theme/portrait_mdpi/ui.xml b/gui/theme/portrait_mdpi/ui.xml
+index d81a9a9..dbaec92 100755
 --- a/gui/theme/portrait_mdpi/ui.xml
 +++ b/gui/theme/portrait_mdpi/ui.xml
 @@ -205,6 +205,7 @@

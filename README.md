@@ -16,11 +16,17 @@ Prebuilt images are on the [Releases](../../releases) page.
   This source tree adds EFS as a local backup-only group (modemst1, modemst2, fsg, fsc).
   The 20261031 image does not offer that group. Keep these files private and tied to the original phone.
 - Correct battery level, screen off on timeout.
-- Format Data keeps the logical partitions mapped, so ROM, GApps and Magisk zips
-  can be installed right after it.
+- After Format Data, you can install ZIPs from USB-OTG or ADB sideload without
+  restarting recovery. Android recreates internal shared storage on first boot.
+  Formatting data alone leaves system add-ons such as GApps installed.
+- **Advanced → Clean install** erases all user data, including files in internal
+  storage, and formats `system`, `system_ext` and `product` on the active slot.
+  Back up your files and have a full ROM ready on USB-OTG or via ADB sideload.
+  Swipe only when ready to erase. Install the ROM before rebooting to Android.
+  The other slot shares the same user data. For ordinary updates skip this step.
 - **MindTheGapps 17.** Reboot → System leaves Play services alone. For the
   20261129 ROM or another Android kernel without EROFS, install the ROM and
-  MindTheGapps, then open **Advanced → GApps compatibility fix** and swipe
+  MindTheGapps, then open **Advanced → GApps fix** and swipe
   before booting Android. This extracts Play services from the supported
   prodvic APEX on the booted slot. Reboot recovery first if you changed slots.
   Unmount Product in Mount if necessary. The fix requires an unlocked phone
@@ -105,12 +111,19 @@ TWRP 3.7.1 (twrp-12.1) для BALMUDA Phone, Qualcomm SM7250 (`lito`).
   В исходниках добавлена локальная резервная копия EFS (modemst1, modemst2, fsg, fsc) без восстановления.
   В образе 20261031 эта группа недоступна. Храните копию отдельно для каждого телефона и не публикуйте её.
 - Правильный уровень заряда, экран гаснет по таймауту.
-- Format Data сохраняет логические разделы подключёнными, поэтому zip прошивки, GApps и Magisk
-  можно ставить сразу после него.
+- Сразу после Format Data можно устанавливать ZIP через USB-OTG или ADB sideload
+  без перезагрузки recovery. Общую внутреннюю память Android создаст при первом
+  запуске. Само форматирование данных не удаляет системные дополнения, включая GApps.
+- **Дополнительно → Чистая установка** стирает все данные, включая файлы
+  во внутренней памяти, и форматирует `system`, `system_ext` и `product`
+  активного слота. Заранее сделайте резервную копию и подготовьте полную
+  прошивку на USB-OTG или на ПК для ADB sideload. Свайп запускает стирание.
+  Установите прошивку до загрузки Android. У обоих слотов общие данные.
+  Для обычного обновления этот пункт не нужен.
 - **MindTheGapps 17.** При выходе в систему эта сборка TWRP оставляет GApps
   как есть. Для прошивки от 29 ноября 2026 года и других ядер без EROFS
   установите прошивку и MindTheGapps. До загрузки Android откройте
-  **Дополнительно → Совместимость GApps** (Advanced → GApps compatibility fix)
+  **Дополнительно → Патч GApps** (Advanced → GApps fix)
   и подтвердите действие свайпом. Сервисы Google будут извлечены из APEX
   prodvic на слоте, с которого запущено recovery. После смены слота сначала
   перезапустите recovery. Если Product подключён, отключите его в Mount.
